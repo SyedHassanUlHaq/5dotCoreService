@@ -37,6 +37,7 @@ def _user_response(user: User) -> dict:
         "phoneNumber": user.phone_number,
         "avatarInitials": initials,
         "avatarColor": user.avatar_color or "#E91E8C",
+        "hasPassword": bool(user.hashed_password),
         "plan": user.plan,
         "modelVersion": MODEL_VERSION,
         "scansUsedThisMonth": user.scans_used_this_month,
