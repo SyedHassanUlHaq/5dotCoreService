@@ -603,8 +603,7 @@ async def create_detection_request(
 
     dr = DetectionRequest(
         user_id=current_user.id,
-        filename=_clean_filename(file.filename) if file.filename else "upload",
-        filename=filename or file.filename or "upload",
+        filename=filename or (_clean_filename(file.filename) if file.filename else None) or "upload",
         file_size=total_size,
         duration=duration,
         detect_ai_audio=detectAiAudio,

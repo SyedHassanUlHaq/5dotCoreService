@@ -52,6 +52,27 @@ _PLANS = [
         "apiAccess": True,
         "apiCallsPerMonth": 10000,
     },
+    {
+        "id": "enterprise",
+        "name": "Enterprise",
+        "price": 500,
+        "currency": "USD",
+        "billingPeriod": "month",
+        "scansPerMonth": None,
+        "seats": 25,
+        "features": [
+            "25 seats included",
+            "Full web app access",
+            "API access · 100k calls/mo",
+            "SSO + SCIM provisioning",
+            "Dedicated account manager",
+            "Custom model fine-tuning",
+            "SLA-backed priority support",
+        ],
+        "priorityQueue": True,
+        "apiAccess": True,
+        "apiCallsPerMonth": 100000,
+    },
 ]
 
 

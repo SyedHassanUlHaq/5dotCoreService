@@ -134,7 +134,7 @@ def check_plans_endpoint():
     resp = client.get("/v1/plans")
     assert resp.status_code == 200, resp.text
     plans = resp.json()["plans"]
-    assert {p["id"] for p in plans} == {"free", "pro", "team"}
+    assert {p["id"] for p in plans} == {"free", "pro", "team", "enterprise"}
 
 
 def check_root_endpoint():
