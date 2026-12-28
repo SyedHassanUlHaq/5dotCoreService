@@ -97,6 +97,19 @@ def _reject_if_sso_required(db: Session, email: str) -> None:
         raise AppError("SSO_REQUIRED", "This email domain requires signing in with SSO.", 403)
 
 
+def _reactivate(user: User, db: Session) -> None:
+    """Self-service accounts are deactivated by their own owner (see
+    POST /me/deactivate), so proving ownership again — a correct password or
+    a verified OAuth token, checked before this is ever called — is enough to
+    undo it. This does NOT apply to SSO/SCIM org members: see api/sso.py,
+    where deactivation is pushed by the customer's IdP/admin and must stay in
+    their control, not flippable by the user just signing in again."""
+    if not user.is_active:
+        user.is_active = True
+        user.deactivated_at = None
+        db.commit()
+
+
 def _get_or_create_oauth_user(db: Session, email: str, name: str | None) -> User:
     user = db.query(User).filter(User.email == email).first()
     if not user:
@@ -107,8 +120,7 @@ def _get_or_create_oauth_user(db: Session, email: str, name: str | None) -> User
     elif name and not user.name:
         user.name = name
         db.commit()
-    if not user.is_active:
-        raise AppError("ACCOUNT_DEACTIVATED", "This account has been deactivated.", 403)
+    _reactivate(user, db)
     return user
 
 
@@ -168,8 +180,7 @@ def signin(payload: SignInRequest, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.email == payload.email).first()
     if not user or not user.hashed_password or not verify_password(payload.password, user.hashed_password):
         raise AppError("UNAUTHORIZED", "Invalid email or password.", 401)
-    if not user.is_active:
-        raise AppError("ACCOUNT_DEACTIVATED", "This account has been deactivated.", 403)
+    _reactivate(user, db)
     return _issue_tokens(user, db)
 
 
@@ -262,8 +273,7 @@ def apple_auth(payload: AppleAuthRequest, db: Session = Depends(get_db)):
         db.commit()
         db.refresh(user)
 
-    if not user.is_active:
-        raise AppError("ACCOUNT_DEACTIVATED", "This account has been deactivated.", 403)
+    _reactivate(user, db)
 
     return _issue_tokens(user, db)
 
