@@ -12,7 +12,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
 from admin import setup_admin
-from api import auth, bug_reports, crash_reports, detection_request, detection_webhooks, feedback, notifications, payments, plans, stats, subscriptions, users, webhooks
+from api import auth, bug_reports, crash_reports, detection_request, detection_webhooks, feedback, notifications, org_admin, payments, plans, scim, sso, stats, subscriptions, users, webhooks
 from utils.errors import AppError
 
 load_dotenv()
@@ -96,6 +96,9 @@ app.include_router(detection_webhooks.router, prefix="/v1/webhooks", tags=["Webh
 app.include_router(payments.router,      prefix="/v1",              tags=["Payments"])
 app.include_router(crash_reports.router, prefix="/v1/crash-reports", tags=["Crash reports"])
 app.include_router(bug_reports.router,   prefix="/v1/bug-reports",   tags=["Bug reports"])
+app.include_router(sso.router,           prefix="/v1/auth/sso",      tags=["SSO"])
+app.include_router(scim.router,          prefix="/v1/scim/v2",       tags=["SCIM"])
+app.include_router(org_admin.router,     prefix="/v1/admin/organizations", tags=["Admin"])
 
 setup_admin(app)
 

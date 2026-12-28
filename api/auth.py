@@ -20,6 +20,7 @@ from schemas.auth import (
     RefreshRequest, ForgotPasswordRequest, ResetPasswordRequest,
 )
 from database import get_db
+from models.organization import Organization
 from models.refresh_token import RefreshToken
 from models.user import User
 from utils.email import send_otp_email, generate_otp
@@ -82,6 +83,20 @@ def _issue_tokens(user: User, db: Session) -> dict:
     }
 
 
+def _reject_if_sso_required(db: Session, email: str) -> None:
+    """An org that has SSO enabled must be the only way in for its domain —
+    otherwise an employee could just sidestep the company's IdP with a
+    plain password signup/signin. See api/sso.py for the actual SSO flow."""
+    domain = email.rsplit("@", 1)[-1].lower()
+    org = (
+        db.query(Organization)
+        .filter(Organization.domain == domain, Organization.sso_enabled == True)  # noqa: E712
+        .first()
+    )
+    if org and org.sso_config and org.sso_config.is_active:
+        raise AppError("SSO_REQUIRED", "This email domain requires signing in with SSO.", 403)
+
+
 def _get_or_create_oauth_user(db: Session, email: str, name: str | None) -> User:
     user = db.query(User).filter(User.email == email).first()
     if not user:
@@ -103,6 +118,7 @@ def _get_or_create_oauth_user(db: Session, email: str, name: str | None) -> User
 
 @router.post("/signup", status_code=202)
 async def signup(payload: SignUpRequest, db: Session = Depends(get_db)):
+    _reject_if_sso_required(db, payload.email)
     if len(payload.password) < 8:
         raise AppError("VALIDATION_ERROR", "Password must be at least 8 characters.", 422)
     if db.query(User).filter(User.email == payload.email).first():
@@ -148,6 +164,7 @@ def verify_signup(payload: VerifySignUpRequest, db: Session = Depends(get_db)):
 
 @router.post("/signin")
 def signin(payload: SignInRequest, db: Session = Depends(get_db)):
+    _reject_if_sso_required(db, payload.email)
     user = db.query(User).filter(User.email == payload.email).first()
     if not user or not user.hashed_password or not verify_password(payload.password, user.hashed_password):
         raise AppError("UNAUTHORIZED", "Invalid email or password.", 401)

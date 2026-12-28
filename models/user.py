@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, Boolean, DateTime, func
+from sqlalchemy import Column, Integer, String, Float, Boolean, DateTime, ForeignKey, func
 from sqlalchemy.orm import relationship
 from database import Base
 
@@ -22,8 +22,10 @@ class User(Base):
     push_token = Column(String, nullable=True)   # Expo push token
     is_active = Column(Boolean, nullable=False, default=True)
     deactivated_at = Column(DateTime(timezone=True), nullable=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=True)   # Enterprise SSO/SCIM members only
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
+    organization = relationship("Organization", back_populates="members")
     payments = relationship("Payment", back_populates="user", cascade="all, delete-orphan")
     refresh_tokens = relationship("RefreshToken", back_populates="user", cascade="all, delete-orphan")
     scans = relationship("DetectionRequest", back_populates="user", cascade="all, delete-orphan")

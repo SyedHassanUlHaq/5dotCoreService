@@ -66,7 +66,6 @@ _PLANS = [
             "API access · 100k calls/mo",
             "SSO + SCIM provisioning",
             "Dedicated account manager",
-            "Custom model fine-tuning",
             "SLA-backed priority support",
         ],
         "priorityQueue": True,

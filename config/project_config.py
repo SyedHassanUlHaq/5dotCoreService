@@ -6,6 +6,11 @@ load_dotenv()
 # --- Database ---
 DATABASE_URL = os.getenv("DATABASE_URL")
 
+# --- This service's own public URL (no trailing slash) ---
+# Needed to build absolute redirect_uris (e.g. the Enterprise SSO callback)
+# that must exactly match what's registered in a customer's IdP app config.
+API_BASE_URL = os.getenv("API_BASE_URL", "https://api.axioware.tech/v1")
+
 # --- JWT ---
 SECRET_KEY = os.getenv("SECRET_KEY")
 REFRESH_SECRET_KEY = os.getenv("REFRESH_SECRET_KEY", os.getenv("SECRET_KEY"))
@@ -86,5 +91,6 @@ DEFAULT_DETECTION_THRESHOLD: dict[str, float] = {
 PLAN_SCAN_LIMITS: dict[str, int | None] = {
     "free": 20,
     "pro": 500,
-    "team": None,   # unlimited
+    "team": None,        # unlimited
+    "enterprise": None,  # unlimited
 }
