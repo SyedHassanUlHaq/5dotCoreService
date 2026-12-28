@@ -11,6 +11,12 @@ DATABASE_URL = os.getenv("DATABASE_URL")
 # that must exactly match what's registered in a customer's IdP app config.
 API_BASE_URL = os.getenv("API_BASE_URL", "https://api.axioware.tech/v1")
 
+# --- The Team/Enterprise web app's own public URL (no trailing slash) ---
+# Used only as the final redirect target after an Enterprise SSO login
+# started from the web app (see api/sso.py) — never sent to an IdP, so it
+# doesn't need to be pre-registered anywhere the way API_BASE_URL does.
+WEBAPP_BASE_URL = os.getenv("WEBAPP_BASE_URL", "https://app.5dotai.com")
+
 # --- JWT ---
 SECRET_KEY = os.getenv("SECRET_KEY")
 REFRESH_SECRET_KEY = os.getenv("REFRESH_SECRET_KEY", os.getenv("SECRET_KEY"))

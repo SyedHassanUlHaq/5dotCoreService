@@ -145,18 +145,26 @@ def check_plans_endpoint():
 
 def check_sso_pure_logic():
     """No DB/network needed — just the state-token sign/verify roundtrip,
-    domain parsing, and the SCIM userName filter regex."""
-    from jose import JWTError
-    from api.sso import domain_of, _make_state, _read_state
+    domain parsing, the mobile/web redirect branching, and the SCIM
+    userName filter regex."""
+    from api.sso import domain_of, _make_state, _read_state, _app_redirect_uri
     from api.scim import _USERNAME_FILTER_RE
 
     assert domain_of("Jane.Doe@Acme.COM") == "acme.com"
-    assert _read_state(_make_state(42)) == 42
+
+    # Default ("mobile") client, same as every call before "web" existed.
+    assert _read_state(_make_state(42, "mobile")) == (42, "mobile")
+    # Web-initiated flow round-trips its client through state too.
+    assert _read_state(_make_state(42, "web")) == (42, "web")
+
     try:
         _read_state("not-a-real-token")
         raise AssertionError("expected an invalid state token to be rejected")
     except Exception as e:
         assert not isinstance(e, AssertionError)
+
+    assert _app_redirect_uri("mobile") == "fivedot://sso-callback"
+    assert _app_redirect_uri("web").endswith("/api/auth/sso-callback")
 
     m = _USERNAME_FILTER_RE.search('userName eq "jane@acme.com"')
     assert m and m.group(1) == "jane@acme.com"

@@ -8,7 +8,7 @@ from jose import jwt as jose_jwt, JWTError
 from sqlalchemy.orm import Session
 
 from api.auth import _issue_tokens
-from config.project_config import API_BASE_URL, SECRET_KEY, ALGORITHM
+from config.project_config import API_BASE_URL, WEBAPP_BASE_URL, SECRET_KEY, ALGORITHM
 from database import get_db
 from models.organization import Organization
 from models.sso_config import SsoConfig
@@ -47,22 +47,23 @@ def _ensure_discovery(config: SsoConfig, db: Session) -> None:
     db.commit()
 
 
-def _make_state(organization_id: int) -> str:
+def _make_state(organization_id: int, client: str) -> str:
     expire = datetime.now(timezone.utc) + timedelta(minutes=STATE_EXPIRE_MINUTES)
     return jose_jwt.encode(
-        {"org_id": organization_id, "exp": expire, "type": "sso_state"},
+        {"org_id": organization_id, "client": client, "exp": expire, "type": "sso_state"},
         SECRET_KEY, algorithm=ALGORITHM,
     )
 
 
-def _read_state(state: str) -> int:
+def _read_state(state: str) -> tuple[int, str]:
     try:
         payload = jose_jwt.decode(state, SECRET_KEY, algorithms=[ALGORITHM])
     except JWTError:
         raise AppError("UNAUTHORIZED", "Invalid or expired SSO state.", 401)
     if payload.get("type") != "sso_state":
         raise AppError("UNAUTHORIZED", "Invalid SSO state.", 401)
-    return payload["org_id"]
+    # Older states (issued before "client" existed) default to mobile.
+    return payload["org_id"], payload.get("client", "mobile")
 
 
 def _active_sso_org_for_domain(db: Session, domain: str) -> Organization | None:
@@ -89,7 +90,7 @@ def start_sso(payload: SsoStartRequest, db: Session = Depends(get_db)):
     except Exception as e:
         raise AppError("SSO_CONFIG_ERROR", f"Could not reach the identity provider: {e}", 502)
 
-    state = _make_state(org.id)
+    state = _make_state(org.id, payload.client)
     params = {
         "response_type": "code",
         "client_id": config.client_id,
@@ -100,32 +101,40 @@ def start_sso(payload: SsoStartRequest, db: Session = Depends(get_db)):
     return {"authorizationUrl": f"{config.authorization_endpoint}?{urlencode(params)}"}
 
 
-APP_REDIRECT_URI = "fivedot://sso-callback"
+def _app_redirect_uri(client: str) -> str:
+    """Where the browser goes after the code exchange finishes — NOT the
+    same as REDIRECT_URI above, which is the fixed IdP-facing callback."""
+    if client == "web":
+        return f"{WEBAPP_BASE_URL}/api/auth/sso-callback"
+    return "fivedot://sso-callback"
 
 
-def _error_redirect(code: str, message: str) -> RedirectResponse:
+def _error_redirect(code: str, message: str, client: str = "mobile") -> RedirectResponse:
     """
-    Every failure below happens while the user is sitting inside the mobile
-    app's in-app browser session (WebBrowser.openAuthSessionAsync), which
-    only resolves when it sees a redirect to fivedot://sso-callback — so a
-    bare AppError here would leave them stranded looking at a raw JSON error
-    page with no way back into the app. Redirect with ?error=... instead,
-    same scheme as the success path.
+    Every failure below happens while the user is sitting either inside the
+    mobile app's in-app browser session (WebBrowser.openAuthSessionAsync) or
+    a full-page redirect from the web app — both only resolve once they see
+    a redirect back to their own app, so a bare AppError here would strand
+    them looking at a raw JSON error page with no way back. Redirect with
+    ?error=... instead, same scheme as the success path.
     """
     params = urlencode({"error": code, "error_description": message})
-    return RedirectResponse(url=f"{APP_REDIRECT_URI}?{params}")
+    return RedirectResponse(url=f"{_app_redirect_uri(client)}?{params}")
 
 
 @router.get("/callback")
 def sso_callback(code: str, state: str, db: Session = Depends(get_db)):
     try:
-        org_id = _read_state(state)
+        org_id, client = _read_state(state)
     except AppError as e:
+        # client is unknown here (state itself didn't decode) — mobile is
+        # the long-standing default, matching this endpoint's behavior
+        # before "web" existed at all.
         return _error_redirect(e.code, e.message)
 
     org = db.query(Organization).filter(Organization.id == org_id).first()
     if not org or not org.sso_config:
-        return _error_redirect("SSO_CONFIG_ERROR", "SSO configuration no longer exists.")
+        return _error_redirect("SSO_CONFIG_ERROR", "SSO configuration no longer exists.", client)
     config = org.sso_config
 
     token_resp = http_requests.post(
@@ -140,11 +149,11 @@ def sso_callback(code: str, state: str, db: Session = Depends(get_db)):
         timeout=10,
     )
     if token_resp.status_code != 200:
-        return _error_redirect("UNAUTHORIZED", "Identity provider rejected the authorization code.")
+        return _error_redirect("UNAUTHORIZED", "Identity provider rejected the authorization code.", client)
 
     id_token = token_resp.json().get("id_token")
     if not id_token:
-        return _error_redirect("UNAUTHORIZED", "Identity provider did not return an id_token.")
+        return _error_redirect("UNAUTHORIZED", "Identity provider did not return an id_token.", client)
 
     try:
         jwks = http_requests.get(config.jwks_uri, timeout=5).json()
@@ -161,13 +170,13 @@ def sso_callback(code: str, state: str, db: Session = Depends(get_db)):
             options={"verify_at_hash": False},
         )
     except Exception as e:
-        return _error_redirect("UNAUTHORIZED", f"Invalid identity provider token: {e}")
+        return _error_redirect("UNAUTHORIZED", f"Invalid identity provider token: {e}", client)
 
     email = info.get("email")
     if not email:
-        return _error_redirect("UNAUTHORIZED", "Identity provider did not include an email.")
+        return _error_redirect("UNAUTHORIZED", "Identity provider did not include an email.", client)
     if domain_of(email) != org.domain:
-        return _error_redirect("UNAUTHORIZED", "This account's email domain doesn't match the organization.")
+        return _error_redirect("UNAUTHORIZED", "This account's email domain doesn't match the organization.", client)
 
     # JIT provisioning: a successful SSO login is itself the entitlement —
     # the customer already pays for the org's Enterprise seats, so members
@@ -175,7 +184,7 @@ def sso_callback(code: str, state: str, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.email == email).first()
     if user:
         if user.organization_id and user.organization_id != org.id:
-            return _error_redirect("CONFLICT", "This email already belongs to a different organization.")
+            return _error_redirect("CONFLICT", "This email already belongs to a different organization.", client)
         user.organization_id = org.id
         user.plan = "enterprise"
     else:
@@ -191,11 +200,11 @@ def sso_callback(code: str, state: str, db: Session = Depends(get_db)):
     db.refresh(user)
 
     if not user.is_active:
-        return _error_redirect("ACCOUNT_DEACTIVATED", "This account has been deactivated.")
+        return _error_redirect("ACCOUNT_DEACTIVATED", "This account has been deactivated.", client)
 
     tokens = _issue_tokens(user, db)
     redirect_params = urlencode({
         "access_token": tokens["accessToken"],
         "refresh_token": tokens["refreshToken"],
     })
-    return RedirectResponse(url=f"{APP_REDIRECT_URI}?{redirect_params}")
+    return RedirectResponse(url=f"{_app_redirect_uri(client)}?{redirect_params}")
