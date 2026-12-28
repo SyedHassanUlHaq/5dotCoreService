@@ -429,6 +429,15 @@ def _process_upload(request_id: str, tmp_path: str, ext: str, requested_types: l
 
         for t in requested_types:
             enqueue_scan(request_id, t, s3_key=s3_key)
+        # "queued" and "processing" both exist in STATUS_PROGRESS (0% and
+        # 50%), but until now nothing ever wrote "processing" — the webhook
+        # only ever sets "complete"/"failed", so _progress() could never
+        # show anything but 0% until the very end. The job is genuinely
+        # being worked on from the moment it's handed off to SQS, so that's
+        # the real (not simulated) point to flip it.
+        for t in requested_types:
+            setattr(dr, STATUS_FIELD_BY_TYPE[t], "processing")
+        db.commit()
     finally:
         db.close()
 
@@ -499,6 +508,11 @@ def _process_url(request_id: str, url: str, requested_types: list[str]):
 
         for t in requested_types:
             enqueue_scan(request_id, t, s3_key=s3_key)
+        # See matching comment in _process_upload: this is the real moment
+        # the job starts being worked on, not a simulated progress tick.
+        for t in requested_types:
+            setattr(dr, STATUS_FIELD_BY_TYPE[t], "processing")
+        db.commit()
     finally:
         for p in (tmp_path, f"{tmp_path}.mp4"):
             if os.path.exists(p):
