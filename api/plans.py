@@ -21,7 +21,7 @@ _PLANS = [
     {
         "id": "pro",
         "name": "Pro",
-        "price": 8.99,
+        "price": 25,
         "currency": "USD",
         "billingPeriod": "month",
         "scansPerMonth": 500,
@@ -36,7 +36,7 @@ _PLANS = [
     {
         "id": "team",
         "name": "Team",
-        "price": 24,
+        "price": 150,
         "currency": "USD",
         "billingPeriod": "month",
         "scansPerMonth": None,
