@@ -584,7 +584,12 @@ async def create_detection_request(
         background_tasks.add_task(_process_url, str(dr.id), url, requested_types)
 
         return {
-            "scanId": str(dr.id),
+            # The app's ScanResponse type (and this same endpoint's own GET
+            # /{request_id}) key this "requestId" — this response was out of
+            # sync with "scanId" instead, so the client's immediate
+            # navigation into the polling screen always got `undefined` and
+            # every subsequent poll 404'd, leaving progress stuck at 0%.
+            "requestId": str(dr.id),
             "status": dr.status,
             "estimatedSeconds": 90,
             "uploadedAt": dr.created_at.isoformat() if dr.created_at else datetime.now(timezone.utc).isoformat(),
@@ -634,7 +639,7 @@ async def create_detection_request(
     background_tasks.add_task(_process_upload, str(dr.id), tmp_path, ext, requested_types)
 
     return {
-        "scanId": str(dr.id),
+        "requestId": str(dr.id),
         "status": dr.status,
         "estimatedSeconds": 90,
         "uploadedAt": dr.created_at.isoformat() if dr.created_at else datetime.now(timezone.utc).isoformat(),
@@ -689,7 +694,7 @@ async def submit_url_scan(
     background_tasks.add_task(_process_url, str(dr.id), payload.url, requested_types)
 
     return {
-        "scanId": str(dr.id),
+        "requestId": str(dr.id),
         "status": dr.status,
         "estimatedSeconds": 90,
         "uploadedAt": dr.created_at.isoformat() if dr.created_at else datetime.now(timezone.utc).isoformat(),
